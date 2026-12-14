@@ -17,7 +17,7 @@ schema Glob:
 schema Symbol:
     """Tree-sitter AST symbol anchor (`impl.symbol(...)`); prefer qualified names like `"wal::append"` or `"pkg.Handler"`."""
     kind: "symbol" = "symbol"
-    name: str # Symbol name or qualified suffix (`::` or `.` for Go/Python/TS), unique in scope. A method needs at least `Type::method`; a bare method name never matches.
+    name: str # Symbol name or qualified suffix (`::` or `.` for Go/Python/TS/Zig), unique in scope. A method needs at least `Type::method`; a bare method name never matches.
     file?: str # Repo-relative file to search in. Use it to pick between duplicate names, or to anchor code in a file another component owns.
     purpose?: str # What this symbol does for the entity: guard, entrypoint, state holder or regression test. Write it here, not in the entity `description`, so the note stays tied to its anchor.
 

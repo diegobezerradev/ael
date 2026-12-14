@@ -14,7 +14,7 @@ pub(super) fn render() -> String {
 ```toml
 {manifest}```
 
-- `[package]`: KCL package metadata. `ael init` infers `name` from `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`, or the directory name.
+- `[package]`: KCL package metadata. `ael init` infers `name` from `Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`, `build.zig.zon`, or the directory name.
 - `[dependencies]`: Generated ontology in `.ael/.gen/` (gitignored; materialized by `ael init` and `ael check`).
 - `[ael] packs`: Optional packs. `"security"` enables `import packs.security as security` and `security.Bind(...)`. An unknown pack name fails compilation, and the error lists the packs that exist.
 - `[ael] ignore`: Repo-relative globs excluded from production ownership (`bind/unowned-file`) and drift indexing.

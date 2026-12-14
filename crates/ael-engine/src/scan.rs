@@ -926,6 +926,7 @@ impl RepoScan {
                             | LanguageId::TypeScript
                             | LanguageId::Go
                             | LanguageId::Python
+                            | LanguageId::Zig
                     )
                 );
                 for span in spans {

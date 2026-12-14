@@ -9,7 +9,7 @@ import ext
 
 ext.AelContract("ast_symbol_index_api") {
     title = "Multilingual AST Index API"
-    statement = "Graph-agnostic Rust API indexing declarations, normalized signatures, @ael-label spans, language-resolved imports, and decoupled verification targets across Rust, TS/JS, C, Go, and Python."
+    statement = "Graph-agnostic Rust API indexing declarations, normalized signatures, @ael-label spans, language-resolved imports, and decoupled verification targets across Rust, TS/JS, C, Go, Python, and Zig."
     mechanism = "api"
     contract_surface = "rust_api"
     schema_synced = False
@@ -57,7 +57,7 @@ ael.Invariant("structural_hash_ignores_formatting_catches_tokens") {
 
 ext.AelOp(ref.component("ael_ast"), "extract_and_index") {
     title = "Extract and index repository ASTs"
-    statement = "Walks repository files honoring IgnoreFilter, parses Rust/TS/C/Go/Python files in parallel via Tree-sitter, and builds SymbolIndex plus VerificationIndex."
+    statement = "Walks repository files honoring IgnoreFilter, parses Rust/TS/C/Go/Python/Zig files in parallel via Tree-sitter, and builds SymbolIndex plus VerificationIndex."
     interface = ref.interface("ast_symbol_index_api")
     runtime_context = "ast_parallel"
     determinism = "deterministic"

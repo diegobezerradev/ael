@@ -36,13 +36,14 @@ pub enum LanguageId {
     TypeScript,
     Go,
     Python,
+    Zig,
 }
 
 impl LanguageId {
     /// All supported built-in languages.
     pub const ALL: &'static [Self] = <Self as strum::VariantArray>::VARIANTS;
 
-    /// Canonical lowercase language identifier (`"rust"`, `"c"`, `"typescript"`, `"go"`, `"python"`).
+    /// Canonical lowercase language identifier (`"rust"`, `"c"`, `"typescript"`, `"go"`, `"python"`, `"zig"`).
     #[must_use]
     pub fn as_str(self) -> &'static str {
         self.into()
@@ -57,6 +58,7 @@ impl LanguageId {
             Self::TypeScript => "TypeScript",
             Self::Go => "Go",
             Self::Python => "Python",
+            Self::Zig => "Zig",
         }
     }
 
@@ -69,6 +71,7 @@ impl LanguageId {
             Self::TypeScript => "ts",
             Self::Go => "go",
             Self::Python => "python",
+            Self::Zig => "zig",
         }
     }
 
@@ -81,6 +84,7 @@ impl LanguageId {
             Self::TypeScript => &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
             Self::Go => &["go"],
             Self::Python => &["py"],
+            Self::Zig => &["zig"],
         }
     }
 
@@ -91,14 +95,14 @@ impl LanguageId {
             Self::Rust => &["/mod.rs"],
             Self::TypeScript => &["/index.ts", "/index.tsx"],
             Self::Python => &["/__init__.py"],
-            Self::C | Self::Go => &[],
+            Self::C | Self::Go | Self::Zig => &[],
         }
     }
 
     /// Whether `.` is accepted as an anchor separator alias for `::` in symbol names.
     #[must_use]
     pub const fn accepts_dot_anchor_separator(self) -> bool {
-        matches!(self, Self::Go | Self::Python | Self::TypeScript)
+        matches!(self, Self::Go | Self::Python | Self::TypeScript | Self::Zig)
     }
 
     /// Comment forms that mark an `@ael-label <tag>` section, as they appear in source.
@@ -109,6 +113,7 @@ impl LanguageId {
                 &["// @ael-label <tag>", "/* @ael-label <tag> */"]
             }
             Self::Python => &["# @ael-label <tag>"],
+            Self::Zig => &["// @ael-label <tag>"],
         }
     }
 
@@ -145,6 +150,12 @@ impl LanguageId {
                 "With several `pyproject.toml` projects, an absolute import resolves in the importer's own project first, then at the repository root, then in the one other project that provides the package.",
                 "Nested classes qualify through their enclosing classes: `Outer::Inner::method`. `@overload` stubs and their implementation, a property and its setter and deleter, and a name defined in each branch of an `if` or `try` are one symbol.",
                 "Functions named `test_*` are test symbols. So are `test_*` methods of a class named `Test*`, `*Test`, `*Tests`, `*TestCase` or `*TestSuite`, of a class derived from a `TestCase`, or of any class in a test file.",
+            ],
+            Self::Zig => &[
+                "Imports follow relative `.zig` paths, named modules declared in `build.zig`, `@import(\"root\")`, and re-exports via `pub const` or `pub usingnamespace`.",
+                "Methods inside named containers and generic functions (`pub fn List(comptime T: type) type { return struct { ... }; }`) anchor as `List::method` or `List.method`.",
+                "`test \"name\" { ... }` blocks are test symbols named in lowercase with `_` between words; `test Decl { ... }` blocks anchor as `test::Decl`.",
+                "Imports inside `test` blocks in production files do not count for `arch/forbidden-dep`.",
             ],
         }
     }
@@ -423,6 +434,28 @@ pub enum CHeader {
     System { path: String },
 }
 
+/// Typed Zig `@import(...)` target.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ZigImport {
+    /// Relative `.zig` file import (e.g. `@import("util.zig")`, `@import("../core/wal.zig")`).
+    RelativeFile {
+        raw: String,
+        normalized: Option<RepoPath>,
+    },
+    /// Named module import (e.g. `@import("core")`, `@import("root")`, `@import("zap")`).
+    Module(String),
+}
+
+impl ZigImport {
+    /// Raw specifier string passed to `@import(...)`.
+    #[must_use]
+    pub fn specifier(&self) -> &str {
+        match self {
+            Self::RelativeFile { raw, .. } | Self::Module(raw) => raw,
+        }
+    }
+}
+
 /// Names requested from a TypeScript or JavaScript module.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TypeScriptBindings {
@@ -474,6 +507,8 @@ pub enum ImportRef {
     PythonModule(PythonImport),
     /// C `#include` directive (`"local.h"` vs `<stdint.h>`).
     CHeader(CHeader),
+    /// Zig `@import(...)` reference.
+    ZigImport(ZigImport),
 }
 
 impl ImportRef {
@@ -486,6 +521,7 @@ impl ImportRef {
             Self::GoPackage(_) => LanguageId::Go,
             Self::PythonModule(_) => LanguageId::Python,
             Self::CHeader(_) => LanguageId::C,
+            Self::ZigImport(_) => LanguageId::Zig,
         }
     }
 }
@@ -586,6 +622,7 @@ pub enum ExternalImport {
         member: Option<String>,
     },
     CHeader(String),
+    ZigModule(String),
 }
 
 impl ExternalImport {
@@ -597,7 +634,8 @@ impl ExternalImport {
             | Self::GoPackage(path)
             | Self::TypeScriptPackage(path)
             | Self::PythonModule { path, .. }
-            | Self::CHeader(path) => path,
+            | Self::CHeader(path)
+            | Self::ZigModule(path) => path,
         }
     }
 }

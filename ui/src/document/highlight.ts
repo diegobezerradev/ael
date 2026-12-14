@@ -13,6 +13,7 @@ const GRAMMARS = {
   tsx: () => import('@pierre/highlights/langs/tsx'),
   go: () => import('@pierre/highlights/langs/go'),
   python: () => import('@pierre/highlights/langs/python'),
+  zig: () => import('@pierre/highlights/langs/zig'),
 } satisfies Record<string, () => Promise<{ default: Language }>>;
 
 export type Grammar = keyof typeof GRAMMARS | 'ael';
@@ -28,6 +29,7 @@ const BY_EXTENSION: Record<string, Grammar> = {
   tsx: 'tsx',
   go: 'go',
   py: 'python',
+  zig: 'zig',
   k: 'ael',
 };
 

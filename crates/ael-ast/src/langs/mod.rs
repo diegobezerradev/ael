@@ -6,6 +6,7 @@ pub mod python;
 pub mod rust;
 pub(crate) mod ts_resolver;
 pub mod typescript;
+pub mod zig;
 
 use std::path::Path;
 
@@ -20,6 +21,7 @@ pub use self::go::GoLang;
 pub use self::python::PythonLang;
 pub use self::rust::RustLang;
 pub use self::typescript::TypeScriptLang;
+pub use self::zig::ZigLang;
 
 /// Pluggable language specification combining Tree-sitter grammar, bundled `.scm` query
 /// extraction, `@ael-label` comment scanning, and language-specific import resolution.
@@ -104,6 +106,7 @@ static C_LANG: CLang = CLang;
 static TS_LANG: TypeScriptLang = TypeScriptLang;
 static GO_LANG: GoLang = GoLang;
 static PYTHON_LANG: PythonLang = PythonLang;
+static ZIG_LANG: ZigLang = ZigLang;
 
 /// Look up the built-in language specification for a [`LanguageId`].
 #[must_use]
@@ -114,6 +117,7 @@ pub fn language_for_id(id: LanguageId) -> &'static dyn LanguageSpec {
         LanguageId::TypeScript => &TS_LANG,
         LanguageId::Go => &GO_LANG,
         LanguageId::Python => &PYTHON_LANG,
+        LanguageId::Zig => &ZIG_LANG,
     }
 }
 

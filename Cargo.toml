@@ -69,6 +69,7 @@ tree-sitter-go = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
+tree-sitter-zig = "1.1"
 walkdir = "3"
 
 [workspace.lints.clippy]

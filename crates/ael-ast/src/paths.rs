@@ -8,7 +8,15 @@ use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use crate::model::LanguageId;
 
 /// Directory names always excluded from repository walking and indexing.
-pub const EXCLUDED_DIRS: [&str; 5] = [".ael", ".git", "target", "node_modules", "vendor"];
+pub const EXCLUDED_DIRS: [&str; 7] = [
+    ".ael",
+    ".git",
+    "target",
+    "node_modules",
+    "vendor",
+    ".zig-cache",
+    "zig-out",
+];
 
 /// Normalize a repo-relative path to forward slashes without leading `./` or `/`.
 #[must_use]

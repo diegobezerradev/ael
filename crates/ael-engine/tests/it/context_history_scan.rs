@@ -875,3 +875,82 @@ fn scan_leaves_generated_go_symbols_out_of_counts_and_lists_but_indexes_them() {
         "generated declarations stay indexed for anchors"
     );
 }
+
+#[test]
+fn scan_discovers_zig_units_symbol_level_importers_and_test_links() {
+    let repo = TestRepo::new();
+    repo.write(
+        "build.zig.zon",
+        ".{\n    .name = .zig_workspace,\n    .version = \"0.1.0\",\n}\n",
+    )
+    .write(
+        "build.zig",
+        r#"
+const std = @import("std");
+pub fn build(b: *std.Build) void {
+    _ = b.addModule("store", .{ .root_source_file = b.path("src/store.zig") });
+}
+"#,
+    )
+    .write(
+        "src/store.zig",
+        "pub fn get() u32 { return 1; }\npub fn unused() u32 { return 2; }\n",
+    )
+    .write(
+        "src/app.zig",
+        "const store = @import(\"store\");\npub fn run() u32 { return store.get(); }\n",
+    )
+    .write(
+        "tests/store_test.zig",
+        "test \"reads store\" {\n    const store = @import(\"store\");\n    _ = store.get();\n}\n",
+    );
+
+    let mut engine = ael_engine::Engine::new(ael_engine::EngineConfig::new(repo.root())).unwrap();
+    let scan = engine
+        .scan_report(&ael_engine::ScanOptions {
+            symbols: true,
+            tests: true,
+            ..Default::default()
+        })
+        .unwrap();
+
+    let units: Vec<(ael_engine::BuildUnitKind, &str, &str)> = scan
+        .build_units
+        .items
+        .iter()
+        .map(|u| (u.kind, u.root.as_str(), u.name.as_str()))
+        .collect();
+    assert_eq!(
+        units,
+        [(ael_engine::BuildUnitKind::Zig, ".", "zig_workspace")]
+    );
+
+    let symbols: BTreeSet<(&str, usize, &str)> = scan
+        .symbols
+        .as_ref()
+        .unwrap()
+        .items
+        .iter()
+        .filter(|row| row.file == "src/store.zig")
+        .map(|row| {
+            (
+                row.symbol.as_str(),
+                row.importer_count,
+                row.precision.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        symbols,
+        BTreeSet::from([("get", 1, "symbol-level"), ("unused", 0, "symbol-level"),])
+    );
+
+    let tests_section = scan.tests.as_ref().unwrap();
+    assert!(
+        tests_section.items.iter().any(|row| {
+            row.test_file == "tests/store_test.zig"
+                && row.imports_prod.iter().any(|cov| cov == "src/store.zig")
+        }),
+        "{tests_section:?}"
+    );
+}

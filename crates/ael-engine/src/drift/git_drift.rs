@@ -614,6 +614,9 @@ impl CodeDriftComparer<'_> {
             || !before.has_same_go_modules(self.after.index());
         let python_changed = manifest_changed("pyproject.toml")
             || !before.has_same_python_projects(self.after.index());
+        let zig_changed = manifest_changed("build.zig.zon")
+            || manifest_changed("build.zig")
+            || !before.has_same_zig_manifests(self.after.index());
         let mut path_set: BTreeSet<String> = raw_changed
             .into_iter()
             .filter(|file| ignore.is_source_in_scope(file))
@@ -631,7 +634,7 @@ impl CodeDriftComparer<'_> {
             }
         }
         let paths: Vec<String> = path_set.into_iter().collect();
-        if paths.is_empty() && !ts_changed && !go_changed && !python_changed {
+        if paths.is_empty() && !ts_changed && !go_changed && !python_changed && !zig_changed {
             return Ok(result);
         }
 
@@ -711,12 +714,13 @@ impl CodeDriftComparer<'_> {
             }
         }
 
-        if ts_changed || go_changed || python_changed {
+        if ts_changed || go_changed || python_changed || zig_changed {
             for file in self.after.index().parsed_files() {
                 let routing_changed = match ael_ast::LanguageId::from_path(Path::new(file)) {
                     Some(ael_ast::LanguageId::TypeScript) => ts_changed,
                     Some(ael_ast::LanguageId::Go) => go_changed,
                     Some(ael_ast::LanguageId::Python) => python_changed,
+                    Some(ael_ast::LanguageId::Zig) => zig_changed,
                     _ => false,
                 };
                 if changed_set.contains(file)

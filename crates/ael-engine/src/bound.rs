@@ -759,6 +759,7 @@ fn external_import_matches(import: &ExternalImport, name: &str) -> bool {
                 .unwrap_or(name)
                 == path
         }
+        ExternalImport::ZigModule(root) => root.split(['-', '_']).eq(name.split(['-', '_'])),
     }
 }
 

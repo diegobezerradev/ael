@@ -1032,3 +1032,69 @@ impl.Bind(ref.component("client")) { owns = [impl.glob("apps/game/src/**")] }
         "real external package should still appear in external imports: {external:?}"
     );
 }
+
+#[test]
+fn zig_forbids_enforce_direct_barrel_and_external_boundaries_while_skipping_tests() {
+    let repo = repo_ignoring("src/barrel.zig");
+    repo.spec(
+        "system.k",
+        &kcl(r#"
+ael.Component("caller") {
+    title = "Caller", statement = "App caller."
+    forbids = [ref.component("secret"), ref.component("zap")]
+}
+ael.Component("secret") { title = "Secret", statement = "Private Zig core." }
+ael.Component("zap") { title = "Zap", statement = "External HTTP framework.", external = True }
+impl.Bind(ref.component("caller")) { owns = [impl.glob("build.zig"), impl.glob("src/caller/**")] }
+impl.Bind(ref.component("secret")) { owns = [impl.glob("src/secret/**")] }
+"#),
+    )
+    .write(
+        "build.zig",
+        r#"
+const std = @import("std");
+pub fn build(b: *std.Build) void {
+    _ = b.addModule("secret", .{ .root_source_file = b.path("src/secret/mod.zig") });
+}
+"#,
+    )
+    .write("src/secret/mod.zig", "pub fn token() u32 { return 42; }\n")
+    .write(
+        "src/barrel.zig",
+        "pub const token = @import(\"secret/mod.zig\").token;\n",
+    )
+    .write(
+        "src/caller/main.zig",
+        r#"
+const std = @import("std");
+const secret = @import("secret");
+const barrel = @import("../barrel.zig");
+const zap = @import("zap");
+
+pub fn run() u32 {
+    _ = std;
+    return secret.token() + barrel.token() + zap.port();
+}
+
+test "test block import does not fire arch/forbidden-dep" {
+    const dev_secret = @import("secret");
+    _ = dev_secret;
+}
+"#,
+    );
+
+    let mut engine = Engine::new(EngineConfig::new(repo.root())).unwrap();
+    assert_forbidden_imports(
+        &mut engine,
+        "src/caller/main.zig",
+        &[
+            (3, "secret", ""),
+            (
+                4,
+                "secret",
+                ", re-exported at `src/barrel.zig:1` from `src/secret/mod.zig`",
+            ),
+            (5, "zap", ""),
+        ],
+    );
+}

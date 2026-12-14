@@ -2062,3 +2062,68 @@ impl.Bind(ref.component("engine")) { owns = [impl.glob("packages/engine/src/**")
         widened.diff.breaking_changes
     );
 }
+
+#[test]
+fn git_drift_rechecks_zig_boundaries_when_build_zig_changes_module_target() {
+    let mut fixture = DriftFixture::new(
+        r#"
+ael.Component("caller") {
+    title = "Caller", statement = "Caller."
+    forbids = [ref.component("secret")]
+}
+ael.Component("public_api") { title = "Public", statement = "Public." }
+ael.Component("secret") { title = "Secret", statement = "Secret." }
+impl.Bind(ref.component("caller")) { owns = [impl.glob("build.zig"), impl.glob("src/caller.zig")] }
+impl.Bind(ref.component("public_api")) { owns = [impl.glob("src/public.zig")] }
+impl.Bind(ref.component("secret")) { owns = [impl.glob("src/secret.zig")] }
+"#,
+        &[
+            (
+                "build.zig",
+                "const std = @import(\"std\");\npub fn build(b: *std.Build) void {\n    _ = b.addModule(\"dep\", .{ .root_source_file = b.path(\"src/public.zig\") });\n}\n",
+            ),
+            ("src/public.zig", "pub fn val() u32 { return 1; }\n"),
+            ("src/secret.zig", "pub fn val() u32 { return 2; }\n"),
+            (
+                "src/caller.zig",
+                "const dep = @import(\"dep\");\npub fn run() u32 { return dep.val(); }\n",
+            ),
+        ],
+    );
+    let base = GitRev::parse(fixture.repo.commit("base")).unwrap();
+
+    // Repointing `dep` in `build.zig` to `src/secret.zig` introduces a forbidden dependency
+    // in `src/caller.zig` without touching `src/caller.zig`.
+    fixture.write(
+        "build.zig",
+        "const std = @import(\"std\");\npub fn build(b: *std.Build) void {\n    _ = b.addModule(\"dep\", .{ .root_source_file = b.path(\"src/secret.zig\") });\n}\n",
+    );
+    let check = fixture.check(&CheckOptions {
+        base: Some(base.clone()),
+        ..accepted_opts()
+    });
+    assert!(
+        check
+            .diagnostics()
+            .iter()
+            .any(|d| d.rule == Rule::ArchForbiddenDep
+                && d.loc
+                    .as_ref()
+                    .is_some_and(|l| l.file.to_string_lossy() == "src/caller.zig")
+                && d.message.contains("component.secret")),
+        "{:?}",
+        check.diagnostics()
+    );
+    let diff = fixture.diff(&base);
+    assert!(
+        diff.drift_findings.iter().any(|d| {
+            d.rule == Rule::ArchForbiddenDep
+                && d.loc
+                    .as_ref()
+                    .is_some_and(|l| l.file.to_string_lossy() == "src/caller.zig")
+                && d.message.contains("component.secret")
+        }),
+        "{:?}",
+        diff.drift_findings
+    );
+}

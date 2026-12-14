@@ -8402,7 +8402,7 @@
       },
       "BuildUnitKind": {
         "description": "Ecosystem / manifest kind for a discovered [`BuildUnit`].",
-        "enum": ["cargo", "npm", "go", "python"],
+        "enum": ["cargo", "npm", "go", "python", "zig"],
         "type": "string"
       },
       "CodeOwnerRule": {

@@ -1,11 +1,11 @@
-//! Top-down build manifest (`Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`) and
-//! `CODEOWNERS` discovery for `ael scan`.
+//! Top-down build manifest (`Cargo.toml`, `package.json`, `go.mod`, `pyproject.toml`,
+//! `build.zig.zon`) and `CODEOWNERS` discovery for `ael scan`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use ael_ast::{SymbolIndex, normalize_repo_path};
+use ael_ast::{SymbolIndex, normalize_repo_path, zig_zon_package_name};
 use serde::{Deserialize, Serialize};
 
 /// Ecosystem / manifest kind for a discovered [`BuildUnit`].
@@ -30,6 +30,7 @@ pub enum BuildUnitKind {
     Npm,
     Go,
     Python,
+    Zig,
 }
 
 /// A build/package unit discovered from repository manifests.
@@ -71,6 +72,7 @@ impl ManifestFacts {
         discover_package_json(repo_root, &mut units, &mut seen);
         discover_go_mod(repo_root, &mut units, &mut seen);
         discover_pyproject(repo_root, &mut units, &mut seen);
+        discover_zig_zon(repo_root, &mut units, &mut seen);
 
         units.sort_by(|a, b| a.root.cmp(&b.root).then_with(|| a.name.cmp(&b.name)));
         let (codeowners_file, codeowners) = discover_codeowners(repo_root);
@@ -130,6 +132,18 @@ impl ManifestFacts {
                 root.to_owned(),
                 Vec::new(),
             );
+        }
+        for (root, name) in index.zig_packages() {
+            if !root.is_empty() && holds_files(root) {
+                push_unit(
+                    &mut self.units,
+                    &mut seen,
+                    name.to_owned(),
+                    BuildUnitKind::Zig,
+                    root.to_owned(),
+                    Vec::new(),
+                );
+            }
         }
         self.units
             .sort_by(|a, b| a.root.cmp(&b.root).then_with(|| a.name.cmp(&b.name)));
@@ -389,6 +403,27 @@ fn discover_pyproject(
             seen,
             name,
             BuildUnitKind::Python,
+            ".".to_owned(),
+            Vec::new(),
+        );
+    }
+}
+
+fn discover_zig_zon(
+    repo_root: &Path,
+    units: &mut Vec<BuildUnit>,
+    seen: &mut BTreeSet<(BuildUnitKind, String)>,
+) {
+    let zon = repo_root.join("build.zig.zon");
+    let Ok(raw) = fs::read_to_string(&zon) else {
+        return;
+    };
+    if let Some(name) = zig_zon_package_name(&raw) {
+        push_unit(
+            units,
+            seen,
+            name,
+            BuildUnitKind::Zig,
             ".".to_owned(),
             Vec::new(),
         );

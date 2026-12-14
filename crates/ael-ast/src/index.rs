@@ -15,11 +15,11 @@ use crate::langs::ts_resolver::{
 };
 use crate::langs::typescript::{TypeScriptLang, TypeScriptModule};
 use crate::langs::{
-    c, extract_file, extract_symbols, go, language_for_id, python, rust, typescript,
+    c, extract_file, extract_symbols, go, language_for_id, python, rust, typescript, zig,
 };
 use crate::model::{
-    AnchorTarget, DeclKind, ExternalImport, ImportDestination, ImportRef, ImportResolution,
-    LabelSpan, LanguageId, ResolvedImportTarget, SymbolKind, SymbolSpan,
+    AnchorTarget, CHeader, DeclKind, ExternalImport, ImportDestination, ImportRef,
+    ImportResolution, LabelSpan, LanguageId, ResolvedImportTarget, SymbolKind, SymbolSpan,
 };
 use crate::paths::{CompiledGlobSet, EXCLUDED_DIRS, normalize_repo_path, supported_source};
 
@@ -363,6 +363,9 @@ pub struct SymbolIndex {
     python_projects: BTreeSet<String>,
     /// The projects providing each top-level Python name, built on first use.
     python_providers: OnceLock<BTreeMap<String, BTreeSet<(String, String)>>>,
+    pub(crate) zig_files: BTreeMap<String, zig::ZigFile>,
+    zig_builds: BTreeMap<String, zig::ZigBuildManifest>,
+    zig_packages: BTreeMap<String, zig::ZigZonManifest>,
     pub(crate) c_includes: BTreeMap<String, Vec<c::Include>>,
     verification: VerificationIndex,
     labels: FileItems<LabelSpan>,
@@ -542,6 +545,25 @@ impl SymbolIndex {
                         }
                     }
                 }
+                Some(LanguageId::Zig) => {
+                    for dir in path
+                        .ancestors()
+                        .skip(1)
+                        .take_while(|dir| visited.insert(("build.zig.zon", *dir)))
+                    {
+                        let manifest = dir.join("build.zig.zon");
+                        if fs::symlink_metadata(repo_root.join(&manifest))
+                            .is_ok_and(|meta| meta.is_file())
+                        {
+                            manifests.push(
+                                manifest
+                                    .into_os_string()
+                                    .into_string()
+                                    .expect("UTF-8 source path"),
+                            );
+                        }
+                    }
+                }
                 _ => continue,
             }
         }
@@ -578,6 +600,10 @@ impl SymbolIndex {
             Some("pyproject.toml") => {
                 self.python_projects.insert(dir.to_owned());
                 self.python_providers.take();
+            }
+            Some("build.zig.zon") => {
+                self.zig_packages
+                    .insert(dir.to_owned(), zig::ZigZonManifest::parse(source));
             }
             Some(name) if is_ts_config_filename(name) => {
                 self.ts_configs.insert(file.to_owned(), source.to_owned());
@@ -684,6 +710,54 @@ impl SymbolIndex {
         self.go_modules
             .iter()
             .filter_map(|(dir, manifest)| Some((dir.as_str(), manifest.module_path()?)))
+    }
+
+    /// True if both indexes observed identical `build.zig` and `build.zig.zon` manifests.
+    #[must_use]
+    pub fn has_same_zig_manifests(&self, other: &Self) -> bool {
+        self.zig_builds == other.zig_builds && self.zig_packages == other.zig_packages
+    }
+
+    /// Every directory holding an indexed `build.zig.zon` that names its package, with that
+    /// package name, in path order; `""` is the root.
+    pub fn zig_packages(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.zig_packages
+            .iter()
+            .filter_map(|(dir, manifest)| Some((dir.as_str(), manifest.name.as_deref()?)))
+    }
+
+    pub(crate) fn zig_build_for(&self, file: &str) -> Option<(&str, &zig::ZigBuildManifest)> {
+        nearest(&self.zig_builds, file)
+    }
+
+    pub(crate) fn zig_builds_above<'a>(
+        &'a self,
+        file: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a zig::ZigBuildManifest)> {
+        enclosing_dirs(file).filter_map(|dir| {
+            self.zig_builds
+                .get_key_value(dir)
+                .map(|(d, b)| (d.as_str(), b))
+        })
+    }
+
+    pub(crate) fn zig_build_at(&self, dir: &str) -> Option<&zig::ZigBuildManifest> {
+        self.zig_builds.get(dir)
+    }
+
+    pub(crate) fn zig_package_for(&self, file: &str) -> Option<(&str, &zig::ZigZonManifest)> {
+        nearest(&self.zig_packages, file)
+    }
+
+    pub(crate) fn zig_packages_above<'a>(
+        &'a self,
+        file: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a zig::ZigZonManifest)> {
+        enclosing_dirs(file).filter_map(|dir| {
+            self.zig_packages
+                .get_key_value(dir)
+                .map(|(d, p)| (d.as_str(), p))
+        })
     }
 
     pub(crate) fn file_is_esm_package(&self, file: &str) -> bool {
@@ -874,6 +948,9 @@ impl SymbolIndex {
                     self.python_projects.remove(dir);
                     self.python_providers.take();
                 }
+                "build.zig.zon" => {
+                    self.zig_packages.remove(dir);
+                }
                 n if is_ts_config_filename(n) => {
                     self.ts_configs.remove(file);
                     self.ts_resolver.take();
@@ -915,6 +992,11 @@ impl SymbolIndex {
             self.python_providers.take();
         }
         self.go_files.remove(file);
+        self.zig_files.remove(file);
+        if file == "build.zig" || file.ends_with("/build.zig") {
+            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+            self.zig_builds.remove(dir);
+        }
         self.c_includes.remove(file);
     }
 
@@ -954,6 +1036,8 @@ impl SymbolIndex {
             ts_module,
             python_module,
             go_file,
+            zig_file,
+            zig_build,
             rust_facts,
             c_includes,
         } = parsed;
@@ -971,6 +1055,13 @@ impl SymbolIndex {
         }
         if let Some(go_file) = go_file {
             self.go_files.insert(file.clone(), go_file);
+        }
+        if let Some(zig_file) = zig_file {
+            self.zig_files.insert(file.clone(), zig_file);
+        }
+        if let Some(zig_build) = zig_build {
+            let dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
+            self.zig_builds.insert(dir.to_owned(), zig_build);
         }
         if let Some(facts) = rust_facts {
             self.rust.insert(&file, &facts);
@@ -1316,6 +1407,7 @@ impl SymbolIndex {
                 let targets = lang.resolve_import_detailed(&ctx, import);
                 go::import_names(self, &span.file, path, &targets)
             }
+            ImportRef::ZigImport(_) => zig::import_names(self, span),
             _ => None,
         }
     }
@@ -1336,7 +1428,21 @@ impl SymbolIndex {
             ImportRef::RelativePath { .. } | ImportRef::TypeScriptPath { .. } => {
                 return typescript::resolve_request(&ctx, import_ref);
             }
-            ImportRef::CHeader(header) => return c::resolve_includes(&ctx, header),
+            ImportRef::CHeader(header) => {
+                let mut res = c::resolve_includes(&ctx, header);
+                if res.files.is_empty()
+                    && res.external.is_empty()
+                    && LanguageId::from_path(Path::new(ctx.from_file)) == Some(LanguageId::Zig)
+                    && let CHeader::Local { path } = header
+                {
+                    res.add(
+                        ImportDestination::External(ExternalImport::CHeader(path.clone())),
+                        None,
+                    );
+                }
+                return res;
+            }
+            ImportRef::ZigImport(zig) => return zig::resolve_span(&ctx, zig, span),
             ImportRef::RustPath(_) | ImportRef::GoPackage(_) => {}
         }
 
@@ -1538,7 +1644,12 @@ fn manifest_name(file: &str) -> Option<&str> {
     let name = file.rsplit('/').next()?;
     (matches!(
         name,
-        "package.json" | "go.mod" | "go.work" | "pyproject.toml" | "pnpm-workspace.yaml"
+        "package.json"
+            | "go.mod"
+            | "go.work"
+            | "pyproject.toml"
+            | "pnpm-workspace.yaml"
+            | "build.zig.zon"
     ) || is_ts_config_filename(name))
     .then_some(name)
 }
@@ -1593,6 +1704,8 @@ struct ParsedSource {
     ts_module: Option<TypeScriptModule>,
     python_module: Option<python::PythonModule>,
     go_file: Option<go::GoFile>,
+    zig_file: Option<zig::ZigFile>,
+    zig_build: Option<zig::ZigBuildManifest>,
     rust_facts: Option<RustFileRouting>,
     c_includes: Option<Vec<c::Include>>,
 }
@@ -1629,6 +1742,8 @@ fn parse_source_file(file: String, source: &str, production: bool) -> ParsedSour
     let mut ts_module = None;
     let mut python_module = None;
     let mut go_file = None;
+    let mut zig_file = None;
+    let mut zig_build = None;
     let (spans, labels) = match language {
         Some(LanguageId::TypeScript) => {
             let (spans, labels, module) =
@@ -1646,6 +1761,13 @@ fn parse_source_file(file: String, source: &str, production: bool) -> ParsedSour
             go_file = Some(file);
             (spans, labels)
         }
+        Some(LanguageId::Zig) => {
+            let (spans, labels, file, build) =
+                zig::ZigLang::extract_indexed(path, source, production);
+            zig_file = Some(file);
+            zig_build = build;
+            (spans, labels)
+        }
         _ if production => extract_file(path, source),
         _ => (extract_symbols(path, source), Vec::new()),
     };
@@ -1661,6 +1783,8 @@ fn parse_source_file(file: String, source: &str, production: bool) -> ParsedSour
         ts_module,
         python_module,
         go_file,
+        zig_file,
+        zig_build,
         rust_facts,
         c_includes,
     }

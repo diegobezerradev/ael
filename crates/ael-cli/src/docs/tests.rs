@@ -426,3 +426,15 @@ fn kcl_mod_guide_renders_the_init_template_and_the_ignore_lists() {
         );
     }
 }
+
+#[test]
+fn doc_languages_includes_zig_section() {
+    let md = doc_markdown("languages", false);
+    assert!(md.contains("\n## Zig\n"), "{md}");
+    let zig = md.split("\n## Zig\n").nth(1).unwrap();
+    let zig = zig.split("\n## ").next().unwrap_or(zig);
+    assert!(zig.contains("`.zig`"), "{zig}");
+    assert!(zig.contains("`// @ael-label <tag>`"), "{zig}");
+    assert!(zig.contains("`::` or `.`"), "{zig}");
+    assert!(zig.contains("build.zig"), "{zig}");
+}

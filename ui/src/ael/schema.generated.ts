@@ -215,7 +215,7 @@ export const BreakingChange = z.discriminatedUnion('kind', [
 ]);
 export type BreakingChange = z.infer<typeof BreakingChange>;
 
-export const BuildUnitKind = z.enum(['cargo', 'npm', 'go', 'python']);
+export const BuildUnitKind = z.enum(['cargo', 'npm', 'go', 'python', 'zig']);
 export type BuildUnitKind = z.infer<typeof BuildUnitKind>;
 
 export const BuildUnit = z.strictObject({

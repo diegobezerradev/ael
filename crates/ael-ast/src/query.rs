@@ -597,7 +597,8 @@ impl<'a> CommentLabelExtractor<'a> {
                 | "function_declaration"
                 | "generator_function_declaration"
                 | "method_definition"
-                | "method_declaration" => return Some(parent),
+                | "method_declaration"
+                | "test_declaration" => return Some(parent),
                 "arrow_function"
                 | "function_expression"
                 | "func_literal"

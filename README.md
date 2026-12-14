@@ -282,6 +282,7 @@ Architecture modeling (`.ael/`), file-level bindings (`impl.file`, `impl.glob`),
 | **C** | Usable (with header caveats) |
 | **Python** | Experimental |
 | **Go** | Experimental |
+| **Zig** | Experimental |
 
 Run `ael doc languages` for per-language import resolution and anchor rules.
 

@@ -96,6 +96,8 @@ const SKIP_WALK_DIRS: &[&str] = &[
     ".next",
     ".cache",
     "__pycache__",
+    ".zig-cache",
+    "zig-out",
 ];
 
 /// True when `path` (repo-relative, `/` separated) is a genuine test file, including non-indexed

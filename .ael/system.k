@@ -394,7 +394,7 @@ ael.Component("ael_ast") {
     parent = ref.component("core")
     statement = "Multilingual Tree-sitter symbol, label, and import extraction with parallel deterministic indexing and path/Git helpers."
     uses = [
-        ael.Use(ref.component("tree_sitter")) { purpose = "Parses Rust, TypeScript/JavaScript, C, Go, and Python syntax trees locally." }
+        ael.Use(ref.component("tree_sitter")) { purpose = "Parses Rust, TypeScript/JavaScript, C, Go, Python, and Zig syntax trees locally." }
         ael.Use(ref.component("gix")) { purpose = "Discovers Git repositories, worktree prefixes, and tracked source files for indexing." }
     ]
     forbids = [
@@ -600,6 +600,9 @@ ael.Component("workbench_tooling") {
 ael.Component("repo_automation") {
     title = "Repository & CI Automation"
     statement = "Consolidated Bun TypeScript scripts for the local/CI merge gate, release cutting, and GitHub workflow automation."
+    uses = [
+        ael.Use(ref.component("zod")) { purpose = "Validates .github/campaigns.json entries and GitHub issue payloads in the campaign catalog sync script." }
+    ]
 }
 
 # ---------------------------------------------------------------------------
@@ -614,7 +617,7 @@ ael.Component("kcl_lang") {
 
 ael.Component("tree_sitter") {
     title = "Tree-sitter Grammars"
-    statement = "External Tree-sitter runtime and C/Rust/TypeScript/Go/Python grammar crates."
+    statement = "External Tree-sitter runtime and C/Rust/TypeScript/Go/Python/Zig grammar crates."
     external = True
 }
 
@@ -676,8 +679,7 @@ impl.Bind(ref.component("ael_engine")) {
 
 impl.Bind(ref.component("ael_cli")) {
     owns = [
-        impl.glob("crates/ael-cli/src/**", purpose = "CLI commands, per-worktree UDS/HTTP daemon, hooks, setup, doctor, and watch.")
-        impl.glob("crates/ael-cli/templates/**", purpose = "Askama templates for native CLI and daemon reports.")
+        impl.glob("crates/ael-cli/src/**", purpose = "CLI commands, native Askama report rendering, per-worktree UDS/HTTP daemon, hooks, setup, doctor, and watch.")
     ]
 }
 
@@ -716,6 +718,7 @@ impl.Bind(ref.component("tree_sitter")) {
         "tree_sitter_python",
         "tree_sitter_rust",
         "tree_sitter_typescript",
+        "tree_sitter_zig",
     ]
 }
 

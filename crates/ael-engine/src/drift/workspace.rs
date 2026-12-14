@@ -1123,13 +1123,16 @@ impl BoundWorkspace<'_> {
                     )
                 })
                 .collect(),
-            // A Go import names a package and a Python one a module; the symbols are the names
+            // A Go import names a package and a Python/Zig one a module; the symbols are the names
             // the file reads through it.
-            Some(ael_ast::LanguageId::Go | ael_ast::LanguageId::Python) => spans
+            Some(
+                ael_ast::LanguageId::Go | ael_ast::LanguageId::Python | ael_ast::LanguageId::Zig,
+            ) => spans
                 .flat_map(|span| {
                     let specifier = match span.import_ref() {
                         Some(ImportRef::GoPackage(path)) => path.clone(),
                         Some(ImportRef::PythonModule(module)) => module.dotted(),
+                        Some(ImportRef::ZigImport(zig)) => zig.specifier().to_owned(),
                         _ => String::new(),
                     };
                     let names = self.index().import_names(span).unwrap_or_default();

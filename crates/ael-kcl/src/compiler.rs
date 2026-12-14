@@ -145,6 +145,7 @@ fn infer_package_name(repo_root: &Path) -> String {
         .or_else(|| infer_name_from_package_json(repo_root))
         .or_else(|| infer_name_from_go_mod(repo_root))
         .or_else(|| infer_name_from_toml(repo_root, "pyproject.toml", "project"))
+        .or_else(|| infer_name_from_zig_zon(repo_root))
     {
         return name;
     }
@@ -205,6 +206,110 @@ fn infer_name_from_go_mod(repo_root: &Path) -> Option<String> {
             .trim_end_matches('/');
         if let Some(seg) = unquoted.rsplit('/').next().filter(|s| !s.is_empty()) {
             return Some(seg.to_owned());
+        }
+    }
+    None
+}
+
+/// Extract `.name = .foo` (Zig 0.14+) or `.name = "foo"` (Zig 0.13) from top-level `build.zig.zon`.
+fn infer_name_from_zig_zon(repo_root: &Path) -> Option<String> {
+    let text = fs::read_to_string(repo_root.join("build.zig.zon")).ok()?;
+    let bytes = text.as_bytes();
+    let mut depth: usize = 0;
+    let mut i = 0;
+
+    let skip_ws_and_comments = |bytes: &[u8], mut idx: usize| -> usize {
+        loop {
+            while idx < bytes.len() && (bytes[idx].is_ascii_whitespace() || bytes[idx] == b',') {
+                idx += 1;
+            }
+            if idx + 1 < bytes.len() && bytes[idx] == b'/' && bytes[idx + 1] == b'/' {
+                while idx < bytes.len() && bytes[idx] != b'\n' {
+                    idx += 1;
+                }
+                continue;
+            }
+            return idx;
+        }
+    };
+
+    while i < bytes.len() {
+        i = skip_ws_and_comments(bytes, i);
+        if i >= bytes.len() {
+            break;
+        }
+        match bytes[i] {
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b'"' => {
+                i += 1;
+                let mut escaped = false;
+                while i < bytes.len() {
+                    if escaped {
+                        escaped = false;
+                    } else if bytes[i] == b'\\' {
+                        escaped = true;
+                    } else if bytes[i] == b'"' {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'.' if depth == 1 && bytes[i..].starts_with(b".name") => {
+                let after_name = i + b".name".len();
+                if bytes
+                    .get(after_name)
+                    .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                {
+                    i += 1;
+                    continue;
+                }
+                let eq_idx = skip_ws_and_comments(bytes, after_name);
+                if bytes.get(eq_idx) != Some(&b'=') {
+                    i = eq_idx;
+                    continue;
+                }
+                let val_idx = skip_ws_and_comments(bytes, eq_idx + 1);
+                match bytes.get(val_idx) {
+                    Some(b'.') => {
+                        let start = val_idx + 1;
+                        let mut end = start;
+                        while end < bytes.len()
+                            && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                        {
+                            end += 1;
+                        }
+                        if end > start {
+                            return Some(String::from_utf8_lossy(&bytes[start..end]).into_owned());
+                        }
+                        i = end;
+                    }
+                    Some(b'"') => {
+                        let start = val_idx + 1;
+                        let mut end = start;
+                        while end < bytes.len() && bytes[end] != b'"' {
+                            if bytes[end] == b'\\' && end + 1 < bytes.len() {
+                                end += 2;
+                            } else {
+                                end += 1;
+                            }
+                        }
+                        if end > start && end < bytes.len() {
+                            return Some(String::from_utf8_lossy(&bytes[start..end]).into_owned());
+                        }
+                        i = end;
+                    }
+                    _ => i = val_idx,
+                }
+            }
+            _ => i += 1,
         }
     }
     None
@@ -1035,6 +1140,16 @@ mod tests {
                 "pyproject.toml",
                 "[build-system]\nrequires = []\n\n[project]\nname = \"feature-store\"\n",
                 "feature-store",
+            ),
+            (
+                "build.zig.zon",
+                "// Zig 0.14+ enum literal\n.{\n    .name = .my_zig_app,\n    .version = \"0.1.0\",\n}\n",
+                "my_zig_app",
+            ),
+            (
+                "build.zig.zon",
+                "// Zig 0.13 string literal\n.{\n    .name = \"my_zig_app\",\n    .version = \"0.1.0\",\n    .dependencies = .{ .dep = .{ .name = \"nested\" } },\n}\n",
+                "my_zig_app",
             ),
         ] {
             let tmp = TempDir::new().unwrap();
